@@ -82,7 +82,13 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
     }
   }
   candidates.sort((a, b) => compareTags(b.tag, a.tag));
-  const retained = previousPreview && compareTags(previousPreview.tag, stable.tag) > 0 ? previousPreview : null;
+  // Releases can arrive between syncs. Checking only the cached channel
+  // would miss conflicting or inverted builds within the same response.
+  for (let i = 1; i < candidates.length; i++) {
+    validateProgression(candidates[i - 1], candidates[i]);
+  }
+  const retained = previousPreview && compareTags(previousPreview.tag, stable.tag) > 0
+    && previousPreview.build > stable.build ? previousPreview : null;
   let preview = candidates[0] ?? retained;
   if (preview && retained && compareTags(preview.tag, retained.tag) < 0) preview = retained;
   return { stable, preview, diagnostics };

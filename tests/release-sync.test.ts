@@ -40,11 +40,31 @@ describe('channel resolution fixtures', () => {
     [['v0.2.0-rc.2'], null],
   ] as [string[], string | null][]) {
     test(`selects ${expected ?? 'none'} from ${tags}`, async () => {
-      const result = await resolve(source(tags.map(tag => release(tag))), stable, null);
+      const remote = source(tags.map(tag => release(tag)));
+      const ordered = [...tags].sort(compareTags);
+      const load = remote.manifest;
+      remote.manifest = async asset => {
+        const candidate = await load(asset) as ReturnType<typeof manifest>;
+        return { ...candidate, build: 6 + ordered.indexOf(candidate.tag) };
+      };
+      const result = await resolve(remote, stable, null);
       assert.equal(result.preview?.tag ?? null, expected);
       assert.equal(serialize(result.stable), serialize(stable));
     });
   }
+  test('rejects conflicting builds even on a first sync with no cached preview', async () => {
+    const releases = [release('v0.3.0-beta.2'), release('v0.3.0-beta.10')];
+    for (const order of [releases, [...releases].reverse()]) {
+      const remote = source(order);
+      await assert.rejects(resolve(remote, stable, null), /higher build/);
+      const load = remote.manifest;
+      remote.manifest = async asset => {
+        const candidate = await load(asset) as ReturnType<typeof manifest>;
+        return { ...candidate, build: candidate.tag.endsWith('.2') ? 8 : 7 };
+      };
+      await assert.rejects(resolve(remote, stable, null), /higher build/);
+    }
+  });
   test('ignores newer drafts', async () => {
     assert.equal((await resolve(source([release('v0.4.0-beta.1', true)]), stable, null)).preview, null);
   });
@@ -97,6 +117,14 @@ describe('channel resolution fixtures', () => {
     assert.equal(result.preview, previous);
     assert.match(result.diagnostics.join(' '), /published tag metadata changed/);
     assert.match(result.diagnostics.join(' '), /higher build/);
+  });
+  test('a stable hotfix retires a higher-version preview with a lower build', async () => {
+    const previous = mergeManifest(manifest('v0.3.0-beta.1'), githubFacts(release('v0.3.0-beta.1'), 'preview'));
+    const remote = source([], release('v0.2.1'));
+    remote.manifest = async () => ({ ...manifest('v0.2.1'), build: 7 });
+    const result = await resolve(remote, stable, previous);
+    assert.equal(result.stable.build, 7);
+    assert.equal(result.preview, null);
   });
   test('Stable promotion requires a higher build and retires a superseded Preview', async () => {
     const tag = 'v0.3.0-beta.1';
