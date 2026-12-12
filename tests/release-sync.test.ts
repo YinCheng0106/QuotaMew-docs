@@ -112,6 +112,12 @@ describe('channel resolution fixtures', () => {
       await assert.rejects(resolve(remote, promoted.stable, promoted.preview), /higher build/);
       await assert.rejects(resolve(remote, stable, previous), /higher build/);
     }
+    // The previous snapshot can be the only evidence when the release was withdrawn.
+    await assert.rejects(resolve(withBuilds(hotfix, [inverted], builds), stable, previous), /higher build/);
+    const valid = 'v0.3.0-beta.2';
+    const next = await resolve(withBuilds(hotfix, [valid], { ...builds, [valid]: 8 }), stable, previous);
+    assert.equal(next.preview?.tag, valid);
+    assert.equal(next.rejected, 0);
   });
   test('future Stable merges manifest facts with GitHub publication facts', async () => {
     const result = await resolve(source([], release('v0.3.0')), stable, null);

@@ -107,6 +107,7 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
   }
   // Retirement affects eligibility, not the build order within the Preview channel.
   // A hotfix can outrank a retired Preview by build alone, so check it separately.
+  if (previousPreview && !retained && !verifiedPrevious) previews.push(previousPreview);
   validateBatch(previews);
   candidates.push(stable, current);
   validateBatch(candidates);
