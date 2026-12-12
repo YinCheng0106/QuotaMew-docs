@@ -23,7 +23,11 @@ try {
   console.log(`Stable: ${result.currentStable} -> ${result.stable.tag}`);
   console.log(`Preview: ${result.currentPreview} -> ${result.preview?.tag ?? 'none'}`);
   console.log(`Snapshots: ${result.changed ? dryRun ? 'would change' : 'changed' : 'unchanged'}`);
-  if (args.includes('--check') && result.changed) process.exitCode = 1;
+  if (args.includes('--check')) {
+    if (result.rejected) console.error(`Preview candidates rejected: ${result.rejected}`);
+    if (result.missingPrevious) console.error('Current Preview could not be verified');
+    if (result.changed || result.rejected || result.missingPrevious) process.exitCode = 1;
+  }
 } catch (error) {
   console.error(error instanceof Error && /^(Release contract:|Invalid release metadata:|Invalid .*SemVer)/.test(error.message) ? error.message : 'Release sync failed: network or filesystem failure');
   process.exitCode = 1;

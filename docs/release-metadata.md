@@ -23,11 +23,11 @@ installation steps, provider capability descriptions, automatic-update
 availability, and README summaries curated. README is manually maintained and
 must be reviewed when Stable changes; do not generate it.
 
-The out-of-band synchronization tool joins GitHub facts with a versioned app
-manifest. Website modules never import synchronization tooling. The optional
-Preview channel is represented by `src/data/releases/preview.ts`: `null` means
-absent; a validated full object means present. This avoids filesystem discovery
-in website runtime code. No Preview UI is exposed.
+The synchronization tool joins GitHub facts with a versioned app manifest.
+Website modules read only checked-in snapshots. In
+`src/data/releases/preview.ts`, `null` means the optional channel is absent.
+The website offers a separate Preview download only when its SemVer and build
+both exceed Stable. Stable remains the primary download.
 
 ## Snapshot provenance
 
@@ -104,7 +104,8 @@ using it. Do not reinterpret newer schemas as v1.
 }
 ```
 
-This is a **contract example, not a published release or verified future build**.
+This is a contract example. The published [v0.3.0-beta.1 Preview](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1)
+uses build 6. Consult the checked-in snapshot for its exact metadata.
 The app release flow must derive the actual build, platform and signing facts
 from its built artifact and verification results. Build is a nonnegative safe
 integer; signing type is `unsigned`, `apple-development`, or `developer-id`.
@@ -140,13 +141,24 @@ Future Stable must pass manifest validation before replacing its snapshot.
 
 Preview lists `/releases?per_page=100&page=N` until a short page. A 100-page
 safety cap fails discovery rather than declaring incomplete results complete.
-Filter drafts/final releases and versions not newer than resolved Stable,
-validate remaining releases and manifests, then choose the highest valid
-SemVer. Alpha, beta and RC are all `preview`; preserve their full tags. Core and
+Review prereleases above the checked-in Stable, including intermediate versions
+already overtaken by a new Stable since the last sync. Ignore unrelated drafts
+and final releases. Validate the remaining release facts and manifests before
+selecting the highest eligible SemVer. Alpha, beta and RC are all `preview`.
+Preserve their full tags. Core and
 numeric prerelease components compare numerically (BigInt), textual identifiers
 compare ASCII, shorter prerelease sequences sort first, and final versions sort
 above prereleases of the same core. Leading zeros, malformed suffixes and build
 metadata are not accepted QuotaMew tags. Old `v0.2.0-rc.2` is below `v0.2.0`.
+
+Each new Stable or Preview must advance its channel's build. Rechecking the
+same published tag requires identical normalized metadata, including the DMG
+size and SHA256. Check intermediate Preview builds against the Stable promotion
+and one another before offering a download. A Stable hotfix can retire a Preview
+with higher SemVer but a lower build. Such releases remain in GitHub history
+and do not prevent a later Preview from qualifying. This check covers the two
+snapshots and discovered candidates. The application release ledger still owns
+global build reservations and older artifact history.
 
 Exactly one DMG is allowed, named `QuotaMew-<tag>.dmg`. Extra DMGs are ambiguous,
 even if one matches. Canonical HTTPS GitHub repository/tag paths are required;
@@ -156,8 +168,8 @@ repositories are rejected. The manifest must occur at most once and be at most
 
 The small client lives exclusively under `scripts/releases/`. It uses the
 documented JSON API, no HTML scraping, and downloads manifest assets by ID with
-`Accept: application/octet-stream`. Manifest bytes are checked against the
-manifest asset digest when GitHub supplies one. Optional `GITHUB_TOKEN` (or
+`Accept: application/octet-stream`. Every downloaded manifest requires the exact
+GitHub asset size and SHA256 digest before JSON parsing. Optional `GITHUB_TOKEN` (or
 `GH_TOKEN`) authenticates API requests; public local discovery needs no token. Response
 bodies, authorization headers and credentials are never logged. Official API
 contracts: [releases](https://docs.github.com/en/rest/releases/releases) and
@@ -173,7 +185,10 @@ bun run release:sync --dry-run --fixture /path/to/sanitized-source.json
 ```
 
 `--dry-run` reports current/candidate tags, rejection reasons and would-change
-status without writes. `--check` also exits 1 if a valid snapshot diff exists.
+status without writes. `--check` exits 1 if snapshots would change, a Preview
+was rejected or the retained Preview is absent from discovery. Errors also exit 1.
+For a public read without tokens or automatic environment-file loading, run
+`env -u GH_TOKEN -u GITHUB_TOKEN bun --no-env-file scripts/release-sync.ts --check`.
 Fixture JSON has `latest`, `releases`, and `manifests` keyed by manifest asset ID;
 fixtures never invoke GitHub. Normal sync writes only changed, fully validated
 candidates with fixed key ordering, two-space JSON formatting and no timestamps.
@@ -183,16 +198,17 @@ directory using exclusive temporary names, then rename atomically per file.
 On a later rename error, restore already replaced originals and clean temporary
 files. This is file-level atomicity, not crash-atomicity across two files; an
 abrupt process/filesystem failure may require restoring from Git. Workflow
-validation must succeed before any commit/PR. GitHub/API/list failures or invalid
-Stable leave snapshots untouched. Invalid individual newer Previews are reported
-and skipped independently; they never clear a previous Preview or contaminate
-Stable. A failed Preview manifest request is treated as a rejected candidate.
+validation must succeed before any commit/PR. GitHub discovery failures, invalid
+Stable, conflicting batch builds or failed verification of the cached Preview
+tag stop synchronization before either file is written. Independent invalid new
+Previews are reported and skipped. A failed Preview manifest request counts as
+a rejection.
 
-Last-known-good snapshots persist when releases disappear, manifests break or
-only older candidates remain. Never automatically clear a channel. Withdrawn or
-bad releases require a manually reviewed snapshot correction/removal. The
-website validates both local snapshots; `getPreviewRelease()` returns null for
-absence or a retained Preview overtaken by Stable, without deleting that snapshot.
+Retain an eligible cached Preview when no valid replacement is found. A Stable
+promotion or hotfix that overtakes that Preview retires it in the proposed
+snapshots. Withdrawals otherwise require manual review. The website validates
+both local snapshots. `getPreviewRelease()` also checks SemVer and build so a
+partial file replacement cannot offer an older build.
 `getStableRelease()` always supplies the primary CTA. Preview UI is
 a secondary explicit opt-in; it renders nothing when the accessor returns null.
 
