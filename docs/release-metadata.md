@@ -156,7 +156,9 @@ same published tag requires identical normalized metadata, including the DMG
 size and SHA256. Check intermediate Preview builds against the Stable promotion
 and one another before offering a download. A Stable hotfix can retire a Preview
 with higher SemVer but a lower build. Such releases remain in GitHub history
-and do not prevent a later Preview from qualifying. This check covers the two
+and do not prevent a later Preview from qualifying. Discovered Previews must
+still increase in build order with SemVer, including retired ones. Validate
+that order separately from download eligibility on every sync. This check covers the two
 snapshots and discovered candidates. The application release ledger still owns
 global build reservations and older artifact history.
 

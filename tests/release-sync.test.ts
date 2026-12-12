@@ -102,6 +102,17 @@ describe('channel resolution fixtures', () => {
     assert.equal(eligiblePreview(retired.stable, next.preview), next.preview);
     assert.doesNotMatch(next.diagnostics.join(' '), /rejected/);
   });
+  test('retiring a Preview cannot hide a build inversion on a later sync', async () => {
+    const retired = 'v0.3.0-beta.1', hotfix = 'v0.2.1', inverted = 'v0.2.2-beta.1';
+    const previous = mergeManifest(manifest(retired), githubFacts(release(retired), 'preview'));
+    const builds = { [retired]: 6, [hotfix]: 7, [inverted]: 8 };
+    const promoted = await resolve(withBuilds(hotfix, [retired], builds), stable, previous);
+    for (const tags of [[retired, inverted], [inverted, retired]]) {
+      const remote = withBuilds(hotfix, tags, builds);
+      await assert.rejects(resolve(remote, promoted.stable, promoted.preview), /higher build/);
+      await assert.rejects(resolve(remote, stable, previous), /higher build/);
+    }
+  });
   test('future Stable merges manifest facts with GitHub publication facts', async () => {
     const result = await resolve(source([], release('v0.3.0')), stable, null);
     assert.equal(result.stable.tag, 'v0.3.0');

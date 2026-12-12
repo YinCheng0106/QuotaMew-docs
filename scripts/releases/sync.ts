@@ -43,6 +43,13 @@ function validateProgression(next: ReleaseMetadata, prior: ReleaseMetadata) {
   }
 }
 
+function validateBatch(releases: ReleaseMetadata[]) {
+  releases.sort((a, b) => compareTags(b.tag, a.tag));
+  for (let i = 1; i < releases.length; i++) {
+    validateProgression(releases[i - 1], releases[i]);
+  }
+}
+
 export async function resolve(source: ReleaseSource, current: ReleaseMetadata, previousPreview: ReleaseMetadata | null) {
   const diagnostics: string[] = [];
   const remote = await source.latest();
@@ -65,6 +72,7 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
   if (previousPreview) validateProgression(stable, previousPreview);
   const retained = eligiblePreview(stable, previousPreview);
   let verifiedPrevious = false, invalidPrevious = false, rejected = 0;
+  const previews: ReleaseMetadata[] = [];
   const candidates: ReleaseMetadata[] = [];
   for (const raw of await source.list()) {
     let tag = 'unknown';
@@ -78,8 +86,12 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
       const previewFacts = githubFacts(raw, 'preview');
       requireFact(previewFacts.manifestAsset, 'Preview manifest missing');
       const next = mergeManifest(await source.manifest(previewFacts.manifestAsset), previewFacts);
-      if (previousPreview) validateProgression(next, previousPreview);
-      if (tag === previousPreview?.tag) verifiedPrevious = true;
+      if (previousPreview && tag === previousPreview.tag) {
+        validateProgression(next, previousPreview);
+        verifiedPrevious = true;
+      }
+      previews.push(next);
+      if (previousPreview && tag !== previousPreview.tag) validateProgression(next, previousPreview);
       if (compareTags(tag, stable.tag) > 0 && next.build < stable.build) {
         diagnostics.push(`${tag}: retired by Stable build`);
         continue;
@@ -93,13 +105,11 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
       diagnostics.push(`${/^v[0-9A-Za-z.-]{1,80}$/.test(tag) ? tag : 'invalid tag'}: rejected (${reason})`);
     }
   }
+  // Retirement affects eligibility, not the build order within the Preview channel.
+  // A hotfix can outrank a retired Preview by build alone, so check it separately.
+  validateBatch(previews);
   candidates.push(stable, current);
-  candidates.sort((a, b) => compareTags(b.tag, a.tag));
-  // Releases can arrive between syncs. Checking only the cached channel
-  // would miss conflicting or inverted builds within the same response.
-  for (let i = 1; i < candidates.length; i++) {
-    validateProgression(candidates[i - 1], candidates[i]);
-  }
+  validateBatch(candidates);
   let preview = eligiblePreview(stable, candidates[0]) ?? retained;
   if (preview && retained && compareTags(preview.tag, retained.tag) < 0) preview = retained;
   const missingPrevious = !!retained && !verifiedPrevious && !invalidPrevious;
