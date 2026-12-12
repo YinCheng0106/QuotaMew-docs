@@ -1,4 +1,4 @@
-import { parseTag } from './semver';
+import { compareTags, parseTag } from './semver';
 
 export type ReleaseChannel = 'stable' | 'preview';
 export type SigningType = 'unsigned' | 'apple-development' | 'developer-id';
@@ -25,6 +25,11 @@ export interface ReleaseMetadata {
     readonly notarized: boolean;
     readonly stapled: boolean;
   };
+}
+
+// A Stable hotfix can overtake a higher SemVer Preview by build alone.
+export function eligiblePreview(stable: ReleaseMetadata, preview: ReleaseMetadata | null) {
+  return preview && preview.build > stable.build && compareTags(preview.tag, stable.tag) > 0 ? preview : null;
 }
 
 function requireValid(condition: unknown, field: string): asserts condition {
