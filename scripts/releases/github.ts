@@ -10,7 +10,8 @@ export interface ReleaseSource {
 export class GitHubClient implements ReleaseSource {
   constructor(private token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN, private request: typeof fetch = fetch, private log: (message: string) => void = console.log) {}
 
-  private async json(path: string, asset = false, digest?: string): Promise<unknown> {
+  private async json(path: string, expectedSize?: number, digest?: string): Promise<unknown> {
+    const asset = expectedSize !== undefined;
     const url = `https://api.github.com/repos/${repository}/${path}`;
     this.log(`GET ${path}`);
     const response = await this.request(url, {
@@ -33,6 +34,7 @@ export class GitHubClient implements ReleaseSource {
       }
     } finally { await reader.cancel(); }
     const body = Buffer.concat(chunks);
+    if (asset) requireFact(size === expectedSize, 'manifest download size mismatch');
     if (digest) requireFact(createHash('sha256').update(body).digest('hex') === digest, 'manifest download digest mismatch');
     try { return JSON.parse(body.toString('utf8')); }
     catch { throw new Error('Release contract: GitHub invalid JSON'); }
@@ -51,11 +53,8 @@ export class GitHubClient implements ReleaseSource {
   }
   manifest(asset: Record<string, unknown>) {
     requireFact(Number.isSafeInteger(asset.id) && (asset.id as number) > 0, 'manifest asset id');
-    let digest: string | undefined;
-    if (asset.digest !== undefined && asset.digest !== null) {
-      requireFact(typeof asset.digest === 'string' && /^sha256:[a-fA-F0-9]{64}$/.test(asset.digest), 'manifest SHA256 digest');
-      digest = asset.digest.slice(7).toLowerCase();
-    }
-    return this.json(`releases/assets/${asset.id}`, true, digest);
+    requireFact(typeof asset.digest === 'string' && /^sha256:[a-fA-F0-9]{64}$/.test(asset.digest), 'manifest SHA256 digest');
+    requireFact(typeof asset.size === 'number' && Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= 65536, 'manifest size');
+    return this.json(`releases/assets/${asset.id}`, asset.size, asset.digest.slice(7).toLowerCase());
   }
 }

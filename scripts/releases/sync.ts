@@ -30,6 +30,17 @@ export async function atomicUpdates(updates: { path: string; before: string; aft
   } finally { await Promise.all(staged.map(file => unlink(file.temp).catch(() => {}))); }
 }
 
+function validateProgression(next: ReleaseMetadata, prior: ReleaseMetadata) {
+  const order = compareTags(next.tag, prior.tag);
+  if (order === 0) {
+    requireFact(serialize(next) === serialize(prior), 'published tag metadata changed');
+  } else if (order > 0) {
+    requireFact(next.build > prior.build, 'new release requires a higher build');
+  } else {
+    requireFact(next.build !== prior.build, 'different releases cannot share a build');
+  }
+}
+
 export async function resolve(source: ReleaseSource, current: ReleaseMetadata, previousPreview: ReleaseMetadata | null) {
   const diagnostics: string[] = [];
   const remote = await source.latest();
@@ -48,6 +59,8 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
     requireFact(facts.manifestAsset, 'Stable manifest missing');
     stable = mergeManifest(await source.manifest(facts.manifestAsset), facts);
   }
+  validateProgression(stable, current);
+  if (previousPreview) validateProgression(stable, previousPreview);
   const candidates: ReleaseMetadata[] = [];
   for (const raw of await source.list()) {
     let tag = 'unknown';
@@ -59,15 +72,19 @@ export async function resolve(source: ReleaseSource, current: ReleaseMetadata, p
       if (compareTags(tag, stable.tag) <= 0) { diagnostics.push(`${tag}: ignored (not newer than Stable)`); continue; }
       const previewFacts = githubFacts(raw, 'preview');
       requireFact(previewFacts.manifestAsset, 'Preview manifest missing');
-      candidates.push(mergeManifest(await source.manifest(previewFacts.manifestAsset), previewFacts));
+      const next = mergeManifest(await source.manifest(previewFacts.manifestAsset), previewFacts);
+      validateProgression(next, stable);
+      if (previousPreview) validateProgression(next, previousPreview);
+      candidates.push(next);
     } catch (error) {
       const reason = error instanceof Error && /^(Release contract:|Invalid release metadata:|Invalid .*SemVer)/.test(error.message) ? error.message : 'manifest request/validation failed';
       diagnostics.push(`${/^v[0-9A-Za-z.-]{1,80}$/.test(tag) ? tag : 'invalid tag'}: rejected (${reason})`);
     }
   }
   candidates.sort((a, b) => compareTags(b.tag, a.tag));
-  let preview = candidates[0] ?? previousPreview;
-  if (preview && previousPreview && compareTags(preview.tag, previousPreview.tag) < 0) preview = previousPreview;
+  const retained = previousPreview && compareTags(previousPreview.tag, stable.tag) > 0 ? previousPreview : null;
+  let preview = candidates[0] ?? retained;
+  if (preview && retained && compareTags(preview.tag, retained.tag) < 0) preview = retained;
   return { stable, preview, diagnostics };
 }
 

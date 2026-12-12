@@ -88,6 +88,27 @@ describe('channel resolution fixtures', () => {
     const previous = mergeManifest(manifest('v0.3.0-beta.1'), githubFacts(release('v0.3.0-beta.1'), 'preview'));
     assert.equal((await resolve(source([]), stable, previous)).preview, previous);
   });
+  test('changed bytes and reused builds cannot replace a published Preview', async () => {
+    const tag = 'v0.3.0-beta.1';
+    const previous = mergeManifest(manifest(tag), githubFacts(release(tag), 'preview'));
+    const changed = release(tag);
+    changed.assets[0].digest = 'sha256:' + 'b'.repeat(64);
+    const result = await resolve(source([changed, release('v0.3.0-beta.2')]), stable, previous);
+    assert.equal(result.preview, previous);
+    assert.match(result.diagnostics.join(' '), /published tag metadata changed/);
+    assert.match(result.diagnostics.join(' '), /higher build/);
+  });
+  test('Stable promotion requires a higher build and retires a superseded Preview', async () => {
+    const tag = 'v0.3.0-beta.1';
+    const previous = mergeManifest(manifest(tag), githubFacts(release(tag), 'preview'));
+    const remote = source([], release('v0.3.0'));
+    await assert.rejects(resolve(remote, stable, previous), /higher build/);
+    remote.manifest = async () => ({ ...manifest('v0.3.0'), build: 7 });
+    const result = await resolve(remote, stable, previous);
+    assert.equal(result.preview, null);
+    remote.manifest = async () => ({ ...manifest('v0.3.0'), build: 8 });
+    await assert.rejects(resolve(remote, result.stable, null), /metadata changed/);
+  });
 });
 
 describe('contract failures', () => {
@@ -139,15 +160,18 @@ describe('GitHub client pagination and bounds', () => {
   });
   test('bounds manifest payload', async () => {
     const client = new GitHubClient(undefined, (async () => new Response('x'.repeat(65537))) as typeof fetch, () => {});
-    await assert.rejects(client.manifest({ id: 2 }), /too large/);
+    await assert.rejects(client.manifest(release('v0.3.0-beta.1').assets[1]), /too large/);
   });
   test('rejects malformed API JSON', async () => {
     const client = new GitHubClient(undefined, (async () => new Response('{')) as typeof fetch, () => {});
     await assert.rejects(client.latest(), /invalid JSON/);
   });
-  test('verifies downloaded manifest digest when supplied', async () => {
+  test('requires matching manifest byte count and digest', async () => {
     const client = new GitHubClient(undefined, (async () => Response.json(manifest('v0.3.0-beta.1'))) as typeof fetch, () => {});
-    await assert.rejects(client.manifest({ id: 2, digest: `sha256:${'a'.repeat(64)}` }), /download digest mismatch/);
+    const asset = release('v0.3.0-beta.1').assets[1];
+    await assert.rejects(client.manifest({ ...asset, digest: `sha256:${'a'.repeat(64)}` }), /download digest mismatch/);
+    await assert.rejects(client.manifest({ ...asset, size: asset.size + 1 }), /download size mismatch/);
+    assert.throws(() => client.manifest({ ...asset, digest: null }), /manifest SHA256 digest/);
     assert.throws(() => client.manifest({ id: 2, digest: 'invalid' }), /manifest SHA256 digest/);
   });
 });
@@ -191,7 +215,8 @@ describe('snapshot transactions and CLI', () => {
       // The manifest fixture for latest must also remain available if bootstrap
       // has been superseded; use a distinct asset ID for that release.
       latest.assets[1].id = 3;
-      await writeFile(fixture, JSON.stringify({ latest, releases: [release(tag)], manifests: { 2: manifest(tag), 3: { ...fields, artifact: { filename: artifact.filename } } } }));
+      const next = { ...manifest(tag), build: Math.max(snapshot.build, previewSnapshot?.build ?? 0) + 1 };
+      await writeFile(fixture, JSON.stringify({ latest, releases: [release(tag)], manifests: { 2: next, 3: { ...fields, artifact: { filename: artifact.filename } } } }));
       const checked = spawnSync(process.execPath, ['scripts/release-sync.ts', '--check', '--fixture', fixture], { encoding: 'utf8' });
       assert.equal(checked.status, 1, checked.stderr);
       assert.match(checked.stdout, /Snapshots: would change/);
