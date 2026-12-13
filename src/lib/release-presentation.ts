@@ -12,7 +12,7 @@ export function formatArtifactSize(sizeBytes: number): string {
 export function getReleasePresentation(release: ReleaseMetadata, locale: string) {
   const zh = locale === 'zh-TW';
   const signingLabels: Record<SigningType, string> = {
-    unsigned: zh ? '未簽署' : 'Unsigned',
+    unsigned: zh ? '無法驗證發布者身分' : 'No verified publisher',
     'apple-development': 'Apple Development',
     'developer-id': 'Developer ID',
   };
@@ -23,7 +23,11 @@ export function getReleasePresentation(release: ReleaseMetadata, locale: string)
   const signingStatus = zh
     ? `${signingLabel}${release.signing.type === 'unsigned' ? '' : ' 簽署'}`
     : `${signingLabel}${release.signing.type === 'unsigned' ? '' : ' signed'}`;
-  const distributionSummary = zh
+  const distributionSummary = release.signing.type === 'unsigned'
+    ? (zh
+      ? `${signingStatus}，沒有 Developer ID 簽章，未經 Apple 公證，也沒有隨附公證票證。macOS 可能阻擋開啟。請先核對來源、SHA-256 與發行說明。`
+      : `${signingStatus}. This download has no Developer ID signature, no Apple notarization and no stapled ticket. macOS may block it. Check the source, SHA-256 and release notes first.`)
+    : zh
     ? `${signingStatus}；${release.signing.type === 'developer-id' ? '已使用' : '未使用'} Developer ID 簽署；${release.signing.codesignVerified ? '已通過' : '未通過'} codesign 驗證；${release.signing.notarized ? '已' : '未'}公證；${release.signing.stapled ? '有' : '無'} stapled ticket。`
     : `${signingStatus}; ${release.signing.type === 'developer-id' ? '' : 'not '}Developer ID signed; codesign ${release.signing.codesignVerified ? 'verified' : 'not verified'}; ${release.signing.notarized ? '' : 'not '}notarized; ${release.signing.stapled ? 'has a' : 'no'} stapled ticket.`;
 

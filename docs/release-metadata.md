@@ -111,7 +111,13 @@ from its built artifact and verification results. Build is a nonnegative safe
 integer; signing type is `unsigned`, `apple-development`, or `developer-id`.
 Boolean verification fields must reflect performed checks. Stapling requires
 notarization; unsigned artifacts cannot claim codesign verification/notarization.
-The app-side generator is outside this repository and this phase.
+For v1, `unsigned` means there is no verified signing identity. It includes
+macOS ad hoc signatures used only for local integrity checks. All three
+booleans must be false. This classification does not report the result of
+a separate local integrity check. Describe the exact signature and that
+check in the release notes. Show the warning before the Preview download
+without inferring a damaged file, an Apple identity or approval. The
+app-side release policy controls eligibility independently of this parser.
 
 GitHub owns `releaseURL`, `publishedAt`, draft/prerelease flags and the asset's
 download URL, positive byte size and SHA256 digest. The manifest owns schema,
