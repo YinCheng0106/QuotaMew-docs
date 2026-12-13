@@ -36,6 +36,9 @@ export function PreviewRelease({
       <p className="mt-2 text-sm leading-6 text-fd-muted-foreground">
         {zh ? '選用的預先發行版本，測試可能較少，內容也可能變動。一般使用建議下載穩定版。' : 'An optional prerelease with less testing and behavior that may change. Stable is recommended for everyday use.'}
       </p>
+      {release.signing.type === 'unsigned' && (
+        <p className="mt-2 text-sm leading-6">{copy.distributionSummary}</p>
+      )}
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm">
         <a className="underline underline-offset-4" href={copy.downloadURL}>
           {zh ? '試用預覽版' : 'Try Preview'} {copy.versionLabel}

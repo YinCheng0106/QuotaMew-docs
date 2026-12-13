@@ -26,6 +26,19 @@ const preview = fixture('v9.1.0-beta.1', 'preview');
 
 describe('public release presentation', () => {
   for (const locale of ['en', 'zh-TW']) {
+    test(`${locale}: unsigned Preview warns before download without inferring signature failure`, () => {
+      const signing = { type: 'unsigned', codesignVerified: false, notarized: false, stapled: false };
+      const release = validateReleaseMetadata({ ...preview, signing }, 'preview');
+      const html = renderToStaticMarkup(<PreviewRelease locale={locale} release={release} />);
+      const warning = html.indexOf(locale === 'en' ? 'No verified publisher' : '無法驗證發布者身分');
+      assert.ok(warning >= 0 && warning < html.indexOf(preview.artifact.downloadURL));
+      assert.match(html, locale === 'en' ? /no Apple notarization/ : /未經 Apple 公證/);
+      assert.doesNotMatch(html, /未通過|codesign failed|Apple Development|Developer ID signed/);
+      for (const key of ['codesignVerified', 'notarized', 'stapled']) {
+        assert.throws(() => validateReleaseMetadata({ ...preview, signing: { ...signing, [key]: true } }, 'preview'));
+      }
+    });
+
     test(`${locale}: null Preview has no markup or empty spacing`, () => {
       assert.equal(renderToStaticMarkup(<PreviewRelease locale={locale} release={null} />), '');
       const current = getPreviewRelease();
